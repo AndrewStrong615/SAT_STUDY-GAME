@@ -698,7 +698,7 @@ const TIERS = [
 /* The version of this page, shown at the bottom of the start screen. Raise it
    with every change. The hosted site lets browsers keep an old copy for a
    while, so on the web the page looks for a newer copy of itself and loads it. */
-const BUILD = "18";
+const BUILD = "19";
 
 /* The leaderboard everyone shares, on every phone and laptop. Scores are kept in a
    free Firebase (Cloud Firestore) database that the page talks to directly.
@@ -924,30 +924,41 @@ const Board = {
 };
 
 /* Questions you have already been shown, remembered between visits so the same
-   one doesn't come back until you have been through all the others. Only the
+   one doesn't come back. The list starts over every SEEN_ROUNDS rounds: `rounds`
+   counts the rounds started on the current list, and the round after the last
+   one clears it, so everything you have seen can come up again. Only the
    question ids are kept, never the questions. `missed` holds the ones you got
-   wrong, which return first once you have seen everything. `skip` holds ids the
-   game can't use (for example typed-answer questions), so they aren't fetched again. */
+   wrong, which return first if you see everything before the list starts over.
+   `skip` holds ids the game can't use, so they aren't fetched again. */
 const SEEN_KEY = "satStreak.seen.v1";
+const SEEN_ROUNDS = 5;
 const Seen = {
-  ids: new Set(), missed: new Set(), skip: new Set(),
+  ids: new Set(), missed: new Set(), skip: new Set(), rounds: 0,
   load() {
     try {
       const d = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}");
       this.ids = new Set(d.ids || []);
       this.missed = new Set(d.missed || []);
+      this.rounds = Math.max(0, Math.floor(Number(d.rounds)) || 0);
       if (d.build === BUILD) this.skip = new Set(d.skip || []); // a new version may read more questions: check them again
     } catch (e) { /* private mode: remembered for this visit only */ }
   },
   save() {
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify({ build: BUILD, ids: [...this.ids], missed: [...this.missed], skip: [...this.skip] })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify({ build: BUILD, rounds: this.rounds, ids: [...this.ids], missed: [...this.missed], skip: [...this.skip] })); } catch (e) { /* ignore */ }
   },
   has(id) { return this.ids.has(String(id)) || this.skip.has(String(id)); },
   add(id) { this.ids.add(String(id)); this.save(); },
   unusable(id) { this.skip.add(String(id)); this.save(); },
   answered(id, right) { if (right) this.missed.delete(String(id)); else this.missed.add(String(id)); this.save(); },
   forget(ids) { for (const id of ids) { this.ids.delete(String(id)); this.missed.delete(String(id)); } this.save(); },
-  reset() { this.ids.clear(); this.missed.clear(); this.save(); },
+  reset() { this.ids.clear(); this.missed.clear(); this.rounds = 0; this.save(); },
+  // A round is starting. After SEEN_ROUNDS rounds on one list, this one begins a new list.
+  round() {
+    if (this.rounds >= SEEN_ROUNDS) { this.ids.clear(); this.missed.clear(); this.rounds = 0; }
+    this.rounds++; this.save();
+  },
+  // How many more rounds will start before the list is cleared (0: the next one clears it).
+  get roundsLeft() { return Math.max(0, SEEN_ROUNDS - this.rounds); },
 };
 Seen.load();
 
@@ -1423,6 +1434,19 @@ function selfTest() {
       const doc = (name, score, correct) => ({ fields: { name: { stringValue: name }, score: { integerValue: String(score) }, streak: { integerValue: "1" }, tier: { integerValue: "0" }, correct: { integerValue: String(correct) } } });
       const rows = Board.tidy([doc("Sam", 1000, 5), doc("Ana", 3000, 5), doc("sam", 2000, 5), doc("Cheat", 900000, 5), doc("<i>Bo</i>", 1500, 5), { fields: {} }].map((d) => Board.rowFrom(d)));
       return rows.map((r) => r.name + ":" + r.score).join(",") === "Ana:3000,sam:2000,iBoi:1500";
+    })()],
+    ["questions you have seen come back every " + SEEN_ROUNDS + " rounds", (() => {
+      const keep = { ids: Seen.ids, missed: Seen.missed, rounds: Seen.rounds, save: Seen.save };
+      Object.assign(Seen, { ids: new Set(), missed: new Set(), rounds: 0, save() {} }); // nothing here touches what the browser has saved
+      let ok = true;
+      for (let r = 0; r < SEEN_ROUNDS * 2 + 1; r++) {
+        Seen.round();
+        ok = ok && Seen.ids.size === r % SEEN_ROUNDS && Seen.missed.size === r % SEEN_ROUNDS && Seen.roundsLeft === SEEN_ROUNDS - 1 - (r % SEEN_ROUNDS);
+        Seen.add("q" + r); Seen.answered("q" + r, false);
+      }
+      Seen.reset(); ok = ok && Seen.ids.size === 0 && Seen.roundsLeft === SEEN_ROUNDS;
+      Object.assign(Seen, keep);
+      return ok;
     })()],
   ];
   const failed = checks.filter(([, ok]) => !ok);
@@ -2058,6 +2082,7 @@ const Game = {
     this.lives = LIVES; UI.renderLives();
     this.score = 0; this.peakStreak = 0; this.lastGain = null;
     this.run = (this.run || 0) + 1;
+    if (CB.ready) Seen.round(); // every few rounds the questions you have seen come back into play
     CB.reset(); Mix.reset();
     Visuals.setTier(0);
     UI.show("game");
@@ -2078,7 +2103,7 @@ const Game = {
     if (!q) { this.current = null; this.locked = true; UI.noQuestion(); return; }
     this.current = q;
     this.used.add(this.current.id);
-    if (q.source === "College Board") Seen.add(q.ref); // shown: it won't come back on a later round
+    if (q.source === "College Board") Seen.add(q.ref); // shown: it won't come back until the seen list starts over
     if (q.notice) UI.milestone(q.notice, true);
     // Built-in answers are shuffled. College Board ones keep A-D order because
     // their explanations refer to the choices by letter.
@@ -2465,8 +2490,8 @@ const UI = {
     $("btn-start").textContent = CB.state === "checking" && !canPlay ? "Connecting…" : "Start streak";
     $("btn-recheck").classList.toggle("hidden", CB.state !== "failed");
     if (CB.ready) {
-      const c = CB.counts();
-      note.innerHTML = `<b>Live from College Board.</b> Its bank lists ${c.rw.toLocaleString()} Reading &amp; Writing and ${c.math.toLocaleString()} Math questions, drawn at random. You have seen ${c.seen.toLocaleString()}. Nothing repeats until you have seen them all; then the ones you missed come back first.`;
+      const c = CB.counts(), left = Seen.roundsLeft;
+      note.innerHTML = `<b>Live from College Board.</b> Its bank lists ${c.rw.toLocaleString()} Reading &amp; Writing and ${c.math.toLocaleString()} Math questions, drawn at random. You have seen ${c.seen.toLocaleString()}. Those won't repeat, and the list resets every ${SEEN_ROUNDS} rounds (${left === 0 ? "on your next round" : "after " + left + " more round" + (left === 1 ? "" : "s")}).`;
     }
     else if (CB.state === "checking") note.textContent = "Connecting to the College Board question bank…";
     else {

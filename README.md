@@ -55,9 +55,10 @@ the College Board
 [SAT Suite Question Bank](https://satsuitequestionbank.collegeboard.org/).
 There is no built-in question bank.
 
-- A question you have been shown does not come back, in this streak or a
-  later one, until you have seen all the others. Your browser remembers the
-  ids of the questions you have seen (only the ids, never the questions).
+- A question you have been shown does not come back for 5 rounds. Every 5
+  rounds the list of seen questions resets, so any of them can come up again
+  (`SEEN_ROUNDS` in the script). Your browser remembers the ids of the
+  questions you have seen (only the ids, never the questions).
 - College Board's Easy / Medium / Hard ratings follow the tiers: mostly easy
   at the start, mostly hard from Supernova on.
 - Only multiple-choice questions are used, since the game has four buttons.
