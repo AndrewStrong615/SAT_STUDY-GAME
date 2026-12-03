@@ -9,7 +9,8 @@ Supernova, Legendary.
 
     points = base × streak multiplier × (1 + speed bonus)
 
-- **Base** by difficulty: 100 easy, 150 medium, 200 hard.
+- **Base** by difficulty: 150 medium, 200 hard. (Easy questions, worth 100, are
+  left out of the game.)
 - **Streak multiplier:** ×1.0 at a streak of 0, plus 0.1 for each answer in your
   streak (×2 at 10, ×3 at 20), up to ×5 at 40. It is the × number shown under
   your score, and it is the streak you had going into the question.
@@ -59,8 +60,10 @@ There is no built-in question bank.
   rounds the list of seen questions resets, so any of them can come up again
   (`SEEN_ROUNDS` in the script). Your browser remembers the ids of the
   questions you have seen (only the ids, never the questions).
-- College Board's Easy / Medium / Hard ratings follow the tiers: mostly easy
-  at the start, mostly hard from Supernova on.
+- Easy questions are left out. Only the ones College Board rates Medium or
+  Hard are used (`MIN_DIFFICULTY` in the script; set it to 1 to bring easy
+  ones back). The ratings follow the tiers: mostly medium at the start,
+  mostly hard from Supernova on.
 - Only multiple-choice questions are used, since the game has four buttons.
   Answers stay in A–D order because the explanations refer to the letters.
 - The start screen says "Live from College Board" when it's working, with how
@@ -94,7 +97,7 @@ there is used only when College Board can't be reached:
 ```
 
 `section` must be exactly `"Math"` or `"Reading & Writing"`, and `difficulty`
-is 1 (easy), 2 (medium) or 3 (hard).
+is 2 (medium) or 3 (hard). Questions marked 1 (easy) are left out.
 
 ## How questions are checked
 
@@ -199,7 +202,7 @@ Find `const TIERS = [` in the script. Each tier is one object:
   bgSpeed: 0.05,                                  // gradient motion (0 = still)
   effects: [{ type: "nebula" }, { type: "stars", count: 250, speed: 0.2 }],
   ui: { burst: true, glowBorder: true },          // also: shake, fireCounter
-  difficulty: [0.05, 0.25, 0.7] },                // easy / medium / hard odds
+  difficulty: [0, 0.25, 0.75] },                  // easy / medium / hard odds (easy stays 0)
 ```
 
 Keep tiers in order of `min`. Available effect types: `float`, `orbs`,

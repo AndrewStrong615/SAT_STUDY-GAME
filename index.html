@@ -636,7 +636,7 @@ body.calc-compact .progress { margin: 4px auto 10px; }
    Question Bank (see section 3b). This list is empty on purpose. Anything
    you add here is used only when College Board can't be reached. Format:
      { id: "my-1", section: "Math",            // or "Reading & Writing"
-       topic: "Algebra", difficulty: 1,        // 1 easy, 2 medium, 3 hard
+       topic: "Algebra", difficulty: 2,        // 2 medium, 3 hard (1 = easy is left out)
        passage: "Optional short text.",
        question: "If 3x = 12, what is x?",
        choices: ["2", "3", "4", "6"],          // four, in A B C D order
@@ -647,6 +647,12 @@ body.calc-compact .progress { margin: 4px auto 10px; }
    ===================================================================== */
 const QUESTIONS = [];
 
+/* The easiest questions the game uses: 2 = Medium and Hard only. Easy questions
+   are left out everywhere (College Board's and your own). Set this to 1 to bring
+   them back, or to 3 for Hard only. */
+const MIN_DIFFICULTY = 2;
+const OWN = QUESTIONS.filter((q) => (q.difficulty || 2) >= MIN_DIFFICULTY);   // your own questions that are in use
+
 /* =====================================================================
    2. TIER CONFIG  (edit this to change or add tiers)
    min:        streak where the tier starts (tiers must be in order)
@@ -655,50 +661,51 @@ const QUESTIONS = [];
    effects:    canvas layers drawn behind the card (see EFFECTS in section 4)
    ui:         shake = screen shake on correct, burst = particle burst on correct,
                glowBorder = glowing card border, fireCounter = streak number on fire
-   difficulty: chance of easy / medium / hard questions in this tier
+   difficulty: chance of easy / medium / hard questions in this tier. Easy is 0
+               because easy questions are left out (see MIN_DIFFICULTY).
    ===================================================================== */
 const TIERS = [
   { name: "Spark", min: 0,
     colors: { bg: ["#07080d", "#0d1222", "#090b14"], accent: "#8ab4ff", accent2: "#c6d8ff", glow: "rgba(138,180,255,.55)" },
     bgSpeed: 0.02,
     effects: [{ type: "orbs", colors: ["70,110,255", "150,90,255", "40,170,255"] }, { type: "float", count: 34, color: "#a9c4ff" }],
-    ui: {}, difficulty: [0.75, 0.22, 0.03] },
+    ui: {}, difficulty: [0, 0.9, 0.1] },
   { name: "Flame", min: 5,
     colors: { bg: ["#2a0703", "#7a1a05", "#c2410c"], accent: "#ff8a3d", accent2: "#ffd166", glow: "rgba(255,120,40,.7)" },
     bgSpeed: 0.12,
     effects: [{ type: "heat" }, { type: "embers", count: 80 }],
-    ui: {}, difficulty: [0.65, 0.3, 0.05] },
+    ui: {}, difficulty: [0, 0.85, 0.15] },
   { name: "Ocean", min: 10,
     colors: { bg: ["#01122b", "#053a6b", "#0a5c8f"], accent: "#38d0ff", accent2: "#9af0ff", glow: "rgba(56,208,255,.6)" },
     bgSpeed: 0.05,
     effects: [{ type: "rays" }, { type: "school", count: 9 }, { type: "bubbles", count: 40 }, { type: "waves" }],
-    ui: {}, difficulty: [0.25, 0.6, 0.15] },
+    ui: {}, difficulty: [0, 0.8, 0.2] },
   { name: "Storm", min: 15,
     colors: { bg: ["#0b0418", "#24103f", "#120a24"], accent: "#b18cff", accent2: "#e2d4ff", glow: "rgba(177,140,255,.6)" },
     bgSpeed: 0.03,
     effects: [{ type: "clouds" }, { type: "rain", count: 220 }, { type: "lightning" }],
-    ui: { shake: true }, difficulty: [0.15, 0.65, 0.2] },
+    ui: { shake: true }, difficulty: [0, 0.7, 0.3] },
   { name: "Galaxy", min: 20,
     colors: { bg: ["#020210", "#0b0730", "#05041a"], accent: "#ff7ad9", accent2: "#9ec5ff", glow: "rgba(255,122,217,.55)" },
     bgSpeed: 0.02,
     effects: [{ type: "nebula" }, { type: "stars", count: 260, speed: 0.12 }, { type: "planet" }, { type: "shooting" }],
-    ui: {}, difficulty: [0.1, 0.6, 0.3] },
+    ui: {}, difficulty: [0, 0.6, 0.4] },
   { name: "Supernova", min: 30,
     colors: { bg: ["#12001f", "#3b0060", "#001a3d"], accent: "#ff4fd8", accent2: "#5ef2ff", glow: "rgba(255,79,216,.7)" },
     bgSpeed: 0.1,
     effects: [{ type: "pulse" }, { type: "nebula" }, { type: "stars", count: 300, speed: 0.35 }, { type: "rings" }],
-    ui: { burst: true, glowBorder: true }, difficulty: [0.05, 0.3, 0.65] },
+    ui: { burst: true, glowBorder: true }, difficulty: [0, 0.35, 0.65] },
   { name: "Legendary", min: 50,
     colors: { bg: ["#241000", "#5c2c00", "#2b0826"], accent: "#ffd23f", accent2: "#ff8ae2", glow: "rgba(255,210,63,.8)" },
     bgSpeed: 0.08,
     effects: [{ type: "aura" }, { type: "godrays" }, { type: "stars", count: 200, speed: 0.25 }, { type: "confetti", count: 46 }, { type: "fireworks" }],
-    ui: { burst: true, glowBorder: true, fireCounter: true }, difficulty: [0.05, 0.25, 0.7] },
+    ui: { burst: true, glowBorder: true, fireCounter: true }, difficulty: [0, 0.25, 0.75] },
 ];
 
 /* The version of this page, shown at the bottom of the start screen. Raise it
    with every change. The hosted site lets browsers keep an old copy for a
    while, so on the web the page looks for a newer copy of itself and loads it. */
-const BUILD = "19";
+const BUILD = "20";
 
 /* The leaderboard everyone shares, on every phone and laptop. Scores are kept in a
    free Firebase (Cloud Firestore) database that the page talks to directly.
@@ -732,7 +739,7 @@ const LIVES = 3;
    evenly to nothing at the par time. Par is the real SAT's pace per question, or the
    timer length when the timer is on. A slow answer still earns base x streak. */
 const POINTS = {
-  base: [100, 150, 200],                          // easy, medium, hard
+  base: [100, 150, 200],                          // easy (not in use), medium, hard
   perStreak: 0.1,                                 // streak 10 = x2, streak 20 = x3
   maxMultiplier: 5,                               // reached at streak 40
   speedBonus: 0.5,
@@ -1042,6 +1049,8 @@ const Debug = {
    each question is fetched when it's needed. The browser remembers only the ids
    of questions you have been shown (see Seen above), so they don't repeat.
    College Board difficulty maps to the tiers: Easy = 1, Medium = 2, Hard = 3.
+   Questions below MIN_DIFFICULTY (the easy ones) are dropped from the list as
+   soon as it loads, so they are never fetched or shown.
 
    The browser tries to reach College Board directly. If the browser blocks
    that (cross-site rules), it tries the optional helper `node server.mjs`,
@@ -1059,6 +1068,7 @@ const CB = {
   state: "checking",  // checking | ready | failed
   mode: "",           // "direct" or "helper"
   list: null,         // question metadata (ids, section, difficulty), no text
+  leftOut: 0,         // how many listed questions were too easy to use
   error: "",
   queue: [],          // prefetched questions (promises)
   notice: "",         // a short message for the player, shown with the next question
@@ -1100,9 +1110,11 @@ const CB = {
       ids.add(r.questionId); texts.add(text);
       return true;
     });
-    all.length = 0; all.push(...once);
-    if (!all.length) throw new Error("no questions returned");
-    return all;
+    if (!once.length) throw new Error("no questions returned");
+    const kept = once.filter((r) => this.hardEnough(r));
+    if (!kept.length) throw new Error("no medium or hard questions returned");
+    this.leftOut = once.length - kept.length;
+    return kept;
   },
 
   // Find a route to College Board that works from this page.
@@ -1124,6 +1136,9 @@ const CB = {
   },
 
   get ready() { return this.state === "ready"; },
+
+  // Easy questions are never used. A question with no rating counts as Medium.
+  hardEnough(r) { return (this.DIFF[r.difficulty] || 2) >= MIN_DIFFICULTY; },
 
   // How many questions the bank lists for each section, and how many of them you have been shown.
   counts() {
@@ -1448,6 +1463,9 @@ function selfTest() {
       Object.assign(Seen, keep);
       return ok;
     })()],
+    ["easy questions are left out; medium, hard and unrated ones stay", !CB.hardEnough({ difficulty: "E" }) && CB.hardEnough({ difficulty: "M" }) && CB.hardEnough({ difficulty: "H" }) && CB.hardEnough({ difficulty: "" }) && CB.hardEnough({})],
+    ["no world gives easy questions a chance, and every world can pick medium or hard", TIERS.every((t) => t.difficulty[0] === 0 && t.difficulty[1] > 0 && t.difficulty[2] > 0 && Math.abs(t.difficulty[1] + t.difficulty[2] - 1) < 1e-9)],
+    ["hard questions get more likely with each world", TIERS.every((t, i) => i === 0 || t.difficulty[2] >= TIERS[i - 1].difficulty[2])],
   ];
   const failed = checks.filter(([, ok]) => !ok);
   const box = document.createElement("pre");
@@ -2050,7 +2068,7 @@ const Game = {
 
   pool() {
     const s = Store.data.section;
-    return QUESTIONS.filter((q) => s === "mixed" || (s === "math" ? q.section === "Math" : q.section === "Reading & Writing"));
+    return OWN.filter((q) => s === "mixed" || (s === "math" ? q.section === "Math" : q.section === "Reading & Writing"));
   },
 
   // Pick an unused question, choosing difficulty by the current tier's weights.
@@ -2484,14 +2502,14 @@ const UI = {
     $("set-sound").classList.toggle("on", !Store.data.muted);
     $("set-seconds").style.opacity = Store.data.timer ? 1 : 0.4;
     // question source status
-    const note = $("srcnote"), canPlay = CB.ready || QUESTIONS.length > 0;
+    const note = $("srcnote"), canPlay = CB.ready || OWN.length > 0;
     $("btn-start").disabled = !canPlay;
     $("btn-start").style.opacity = canPlay ? 1 : 0.45;
     $("btn-start").textContent = CB.state === "checking" && !canPlay ? "Connecting…" : "Start streak";
     $("btn-recheck").classList.toggle("hidden", CB.state !== "failed");
     if (CB.ready) {
       const c = CB.counts(), left = Seen.roundsLeft;
-      note.innerHTML = `<b>Live from College Board.</b> Its bank lists ${c.rw.toLocaleString()} Reading &amp; Writing and ${c.math.toLocaleString()} Math questions, drawn at random. You have seen ${c.seen.toLocaleString()}. Those won't repeat, and the list resets every ${SEEN_ROUNDS} rounds (${left === 0 ? "on your next round" : "after " + left + " more round" + (left === 1 ? "" : "s")}).`;
+      note.innerHTML = `<b>Live from College Board.</b> ${CB.leftOut ? "Medium and Hard only: " + CB.leftOut.toLocaleString() + " easy questions are left out. That leaves" : "Its bank lists"} ${c.rw.toLocaleString()} Reading &amp; Writing and ${c.math.toLocaleString()} Math questions, drawn at random. You have seen ${c.seen.toLocaleString()}. Those won't repeat, and the list resets every ${SEEN_ROUNDS} rounds (${left === 0 ? "on your next round" : "after " + left + " more round" + (left === 1 ? "" : "s")}).`;
     }
     else if (CB.state === "checking") note.textContent = "Connecting to the College Board question bank…";
     else {
@@ -2500,7 +2518,7 @@ const UI = {
       else if (CB.error === "blocked") why = "<b>Your browser couldn't connect to College Board.</b> Most likely College Board's site doesn't accept requests from this page. Run the helper instead: <b>node server.mjs</b>, then open http://localhost:8080 (see the README).";
       else if (CB.error === "timeout") why = "<b>College Board didn't answer in time.</b> Try again in a moment.";
       else why = `<b>College Board answered, but not as expected</b> (${CB.error}). Its question bank may have changed.`;
-      note.innerHTML = why + (QUESTIONS.length ? ` Using your own ${QUESTIONS.length} questions for now.` : "") + `<br><span style="opacity:.7">Details: ${CB.log.join(" · ")}</span>`;
+      note.innerHTML = why + (OWN.length ? ` Using your own ${OWN.length} questions for now.` : "") + `<br><span style="opacity:.7">Details: ${CB.log.join(" · ")}</span>`;
     }
     $("credit").classList.toggle("hidden", !CB.ready);
     $("btn-forget").classList.toggle("hidden", !(CB.ready && CB.counts().seen > 0));
@@ -2982,7 +3000,7 @@ $("btn-check").onclick = () => Game.submit();
 $("btn-menu").onclick = () => UI.show("start");
 $("btn-home").onclick = () => { clearInterval(Game.timerId); Game.locked = true; Game.reviewing = false; Visuals.setTier(0); UI.show("start"); };
 
-function startRun() { if (!CB.ready && !QUESTIONS.length) { UI.show("start"); return; } Game.bestAtStart = Store.data.bestScore; Game.start(); }
+function startRun() { if (!CB.ready && !OWN.length) { UI.show("start"); return; } Game.bestAtStart = Store.data.bestScore; Game.start(); }
 
 Highlighter.init();
 $("calc-close").onclick = () => { Calc.wanted = false; Calc.sync(); };
